@@ -1,0 +1,581 @@
+import Mathlib
+import OMAStatements.S_oeis_a339268
+
+/-! Size obstructions to a finite prime cover for the exceptional A339268
+input 67289. Project notes #458231 and #681037 identify necessary covering
+primes and a one-factor obstruction. Here different possible primes can have
+different large order factors. A reflected exponent supplies an explicit bound. -/
+namespace BitInverseCover
+
+open OMA.S_oeis_a339268
+
+/-- The project conjecture is exactly a prime of the specified form with the
+right binary length. The power is one larger than the leading-bit exponent. -/
+theorem project_iff (n q : ℕ) (hq : Nat.nth Nat.Prime (n-1)=q) :
+    0 < a n ↔ ∃ k : ℕ, 2*q+1 ≤ 2^k ∧ (2^(k+1)-(2*q+1)).Prime := by
+  classical
+  have pos_iff : 0 < a n ↔ ∃ p, Good n p := by
+    unfold a
+    split <;> rename_i h
+    · have hp := (Nat.find_spec h).1.pos
+      exact ⟨fun _ => h,fun _ => by exact_mod_cast hp⟩
+    · simp [h]
+  rw [pos_iff]
+  constructor
+  · rintro ⟨p,hp,he⟩
+    let k := Nat.log 2 p
+    have hb : 2^k ≤ p := Nat.pow_log_le_self 2 hp.ne_zero
+    have ht : p < 2^(k+1) := Nat.lt_pow_succ_log_self (by decide) p
+    change 2^(k+1)-1-p=2*Nat.nth Nat.Prime (n-1) at he
+    rw [hq] at he
+    have hd : 2^(k+1)=2^k*2 := pow_succ _ _
+    exact ⟨k,by omega,by rwa [show 2^(k+1)-(2*q+1)=p by omega]⟩
+  · rintro ⟨k,hk,hp⟩
+    let p := 2^(k+1)-(2*q+1)
+    have hpow : 2^(k+1)=2^k*2 := pow_succ _ _
+    have hlog : Nat.log 2 p=k := Nat.log_eq_of_pow_le_of_lt_pow (by dsimp [p]; omega) (by dsimp [p]; omega)
+    refine ⟨p,hp,?_⟩
+    unfold invBits
+    rw [hlog,hq]
+    dsimp [p]; omega
+
+private def scan (p : ℕ) : ℕ → ℕ → Bool
+  | 0, _ => true
+  | fuel + 1, d =>
+    if Nat.blt p (d*d) then true
+    else if Nat.beq (p % d) 0 then false else scan p fuel (d+1)
+
+private theorem scan_spec (p fuel d : ℕ) : scan p fuel d = true ↔
+    ∀ m, d ≤ m → m < d + fuel → m*m ≤ p → ¬ m ∣ p := by
+  induction fuel generalizing d with
+  | zero => simp [scan]; omega
+  | succ fuel ih =>
+    simp only [scan, Nat.blt_eq, Nat.beq_eq]
+    by_cases h : p < d*d
+    · simp only [if_pos h, true_iff]
+      intro m hdm _ hm
+      have := Nat.mul_le_mul hdm hdm
+      omega
+    · simp only [if_neg h]
+      by_cases hd : p % d = 0
+      · simp only [if_pos hd, Bool.false_eq_true, false_iff]
+        intro hall
+        exact hall d le_rfl (by omega) (by omega) (Nat.dvd_of_mod_eq_zero hd)
+      · rw [if_neg hd, ih]
+        constructor
+        · intro tail m hm hb hsq
+          rcases eq_or_lt_of_le hm with rfl | hlt
+          · exact fun hz => hd (Nat.mod_eq_zero_of_dvd hz)
+          · exact tail m hlt (by omega) hsq
+        · intro hall m hm hb hsq
+          exact hall m (by omega) (by omega) hsq
+
+private def trialPrime (p : ℕ) : Bool := Nat.ble 2 p && scan p p 2
+
+private theorem trialPrime_spec (p : ℕ) : trialPrime p = true ↔ p.Prime := by
+  rw [trialPrime, Bool.and_eq_true, Nat.ble_eq, scan_spec, Nat.prime_def_le_sqrt]
+  constructor
+  · rintro ⟨hp,h⟩
+    refine ⟨hp, fun m hm hroot => h m hm ?_ (Nat.le_sqrt.mp hroot)⟩
+    have := Nat.sqrt_le_self p
+    omega
+  · rintro ⟨hp,h⟩
+    exact ⟨hp, fun m hm _ hsq => h m hm (Nat.le_sqrt.mpr hsq)⟩
+
+-- A finite word represents multiples of p if shifting it p places and restoring
+-- bit zero reproduces the word after truncation to its original width.
+private theorem periodic_spec {word p width : Nat} (hp : 0 < p)
+    (cert : word = (1 ||| (word <<< p)) % (2^width)) (i : Nat) (hi : i < width) :
+    word.testBit i = true ↔ p ∣ i := by
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    have hb := congrArg (fun w : Nat => w.testBit i) cert
+    simp only [Nat.testBit_mod_two_pow, decide_eq_true hi, Bool.true_and,
+      Nat.testBit_or, Nat.testBit_shiftLeft] at hb
+    rw [hb, Bool.or_eq_true, Nat.testBit_one_eq_true_iff_self_eq_zero,
+      Bool.and_eq_true, decide_eq_true_eq]
+    by_cases hn : i = 0
+    · subst i
+      simp
+    · simp only [hn, false_or]
+      by_cases hpi : p ≤ i
+      · have hlt : i-p < i := by omega
+        rw [and_iff_right hpi, ih (i-p) hlt (by omega)]
+        have he : i-p+p = i := by omega
+        calc p ∣ i-p ↔ p ∣ (i-p)+p := (Nat.dvd_add_left (Nat.dvd_refl p)).symm
+             _ ↔ p ∣ i := by rw [he]
+      · simp only [hpi, false_and, false_iff]
+        intro hd
+        exact hpi (Nat.le_of_dvd (by omega) hd)
+
+private def geometricMask (p width : Nat) : Nat :=
+  ((2^(p*(width/p+1))-1)/(2^p-1)) % (2^width)
+
+private def basis : List Nat := [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251, 257]
+
+private def periodOK (p : Nat) : Bool :=
+  let w := geometricMask p 67290
+  Nat.beq w ((1 ||| (w <<< p)) % (2^67290))
+
+private theorem periodChecked : basis.all periodOK = true := by decide +kernel
+
+private def unionMask : List Nat → Nat
+  | [] => 0
+  | p :: ps => geometricMask p 67290 ||| unionMask ps
+
+private theorem union_spec (ps : List Nat) (i : Nat) (hi : i < 67290)
+    (hall : ∀ p, p ∈ ps → 0 < p ∧ periodOK p = true) :
+    (unionMask ps).testBit i = true ↔ ∃ p, p ∈ ps ∧ p ∣ i := by
+  induction ps with
+  | nil => simp [unionMask]
+  | cons p ps ih =>
+    have hp := hall p (by simp)
+    have hc : geometricMask p 67290 = (1 ||| (geometricMask p 67290 <<< p)) % (2^67290) := Nat.beq_eq.mp hp.2
+    have ht := ih (fun q hq => hall q (by simp [hq]))
+    rw [unionMask, Nat.testBit_or, Bool.or_eq_true, periodic_spec hp.1 hc i hi, ht]
+    constructor
+    · rintro (hd | ⟨q,hq,hd⟩)
+      · exact ⟨p, by simp, hd⟩
+      · exact ⟨q, by simp [hq], hd⟩
+    · rintro ⟨q,hq,hd⟩
+      rcases List.mem_cons.mp hq with he | hm
+      · exact Or.inl (he ▸ hd)
+      · exact Or.inr ⟨q,hm,hd⟩
+
+private def primeBits : Nat := 0x200028020008000800a28000028200200220028020200008000008200220208020020000800000220008028800808800000020820008028020000200200208000000800a00820020200220008000000200800200200020208000a00020020220800200808000008820200008000200800008220028008820000000020200000800000008000200000008008220200000200000028800208008800008220200000000200a00008208000028200000800020008000808a08800020000200200020000000a00a20828008020000208800220020200800828000820808a00028000020000800000028020008820800200200800220000008800200020800028020000800000200800008828800008200208808028020000808020000228000808200000020000800200828000200800a08000220000000208000200a00008000800000020200020008008a00000020820220200800a00800200000000020008020800000028008200000008800020200000000020808000a00008808000000020808200000028000800228000000800200008020008800000220008208020000200000020000200020820000000008220028000800208820020200200008200808020820a00008808028000200208828028020000800020208200000820800208800008800028020020a00200820208020800228008000220000000820000000800a00008000000200008800200820000820808000000a00000000028a00a00000008028200008200000220200800000808000200800020020200800808000020008800000820008208020008208020000800200820000008220008220808000000008200020000800000008800008800808a00000200000000020008208200a00008000000a20a00800008000200800220808000020808008828008200200020800020000000808020000820000820000000200000208000020820008000820208020808208800220800008000028208800000808800208800a08000020000020208000028000820008828000000020808000020200000808008000000000200028020020200000808000000020808008800008200000000020200820008a20028028000200800000000200800020008200a20000220808000800200800028028020808208820020000000000008008200200220000000020208000800200020008020000200820800200000220000800a08000000820200000000028200200820800008a00a08200000000220200220008000200800208000020200000000808000800000020000020020800808000208800208000808200000a08808000028220800000020008220000800000220020000028800208a00000a00808208020200a08020200000000000020200800008820028028020008000808020200008820800200820208028000020a00a00208008008800008200020228220200000000000000800000000028000808200020208000800820808000220000008000200a00000820800020820000008000000220000028028008020808028008028800000200020220000000008000000820a00208808220000a00028800020000a00800000208220208008800200000800220000008800008200028000200000820808020000208028820200000800208808220020200800800220220000000020208000800a00000028000008020800008020000000800200020208020800028000a00000020008800a00808020000a00008028008200800208808008008020200220008008220000000008220800008208020020a00a00228000200020008000820228000008820800008020800028020008200808800000220000800a08000020000008028808020a00200a20800200820800200020200820200800000200000800800000028800200a00000028020000808800020000808020028208200000020028000000208200800008000200028820000a20200008000020820208a20808208000008000000200220800208020208a00000828028020800200800000008200200008020008000200200028000000800800020200000808a28000200000800000008020800200a20820000000808000800008020208000008200220a00000020020200008820008020200000a00800000220200008000220000000800808208000800000820220000000820800008000a08200020000a20008800828000220008a20000020000208200028220a00000208820008000808808000208020200008000000020000020020008800800820020000200808000008020020000028020208000000808008008820000a08820000220200008008200000808220008000000800a00008200200000220008220820a00228000020000a00000800008800000800000200220000808820000220000820000008800200800028028000000828000000220200028020028000200220020228020200008800000020008800020208820800200008000a00208800028000020000220800000800200200800208200a00208000208000000808800020000008808820200a00200208020020000000220000200000000008808020a00000000020200200a00000808220020008000020020a20008020800008200008000020028020800000820020000800228000020200200020808200000a00820008028020008200800028000200000028200000808820008008020800020808200220008008008000220808000828200200200a08828208000008000020028a00200000800008800008200028020020008a20000020020800228000020000000008028008800800000020220000a00208000020800200028000208020200820020000000200220800200200008000800000800800008800008000000828820000000a08800800200820000000028000200008208000008820008800020220200800008800200a00000008820008000000200008208000a08808020208020200028800200a00000828000000020008a00828000000800208000200800808008820028800000200828008000800200020028800000820800200820000000008028020a08000008000220008808000220020a00028000028800000828000008020000a00020200000008008828200020a00200008000a20208000020020020008228008020800a00020000208000000000800020800a00a00800000a20200800828008220800028000000000000a20020028000008808000220000808000028208800000208828200800200200000228020008008000200220000028008000200800800808000200000220808000820000008028020000800820000020000208200000000220208008808200020808000020020020008200008028020800a00000000a20000228028000200000a20008020800200808020020800008020820208220800000008000200800a00800028200008028008000020208220808020000800200020008000200000020028820208808000208000000a08020000020000220000000020000020008000200200200820200000a00a08800000000a00208800008800008008828000800208820008000200a00020808020000008008808020020800208828000000800800020000000a00200800028200000828020000020200800008008a00800020820200000008828000200200a00000820000000200808008220800000000000208000208020020208a20000000008008820800200000008020800220808000200800020008028000200220020200800008208020000000000820800200800200200020000a20200a00800220200008800800200000000208028000200000a08828000000008200020200000000020800008800808820008008020200020808008000808800008020020200228000200200200008028008800000208820200a20000000808000800208228008008220808000000220000000200000020a00800208000000000000020028228820200000020008a00200808008000000a08808020028000800820020028220000208800220a00808020000200000a00000800200000000000020228a20000820000000220800008000020200a00020800228020800a20000000a00000200008008200000208020008000808a08000000000000008028200000808008020000020008000820020020000808000200020008020000008800a00200008200800200800820200820208000028000000008820028020200000220800208000808200808020a20208200800020a00000008000020020a00200000200000200808800208a20808220000028820800820008020020808000808200a00000200008008a00200220828020020000808000000200208028020000800008a20008000a00200a20820008000808220808000800a08000000220200000208028000020200800000008200200808820008220a08220008000000208800028208000800800800200800000028008028200000208020200000000800020020820008028820200a00208a00020020a00800220000000220000208808000820800020000200200200820800000820008800800228200208820020008000808808008000000200a20000000000000a00800020020808200008000800a00800808208800800800000228800000000800000220808000000000000208200000200220800020000220020208028000028800800820800000800000a08000220000208808000200020200000020008820208200828028200000808008020200200020808020800000808808000000808800800000200208008020000200a08800000000200808800008020020008028808000a00008220020200000000008028228020200808020000a20000820008208820200800000008a00008800000200020800820000200a20008008000208200800820020000800808000800028020208028808200020a00028008020000a08020000028220008000000000200000000028228000800000000200020800008000228220008800820200200000a08008000220208200800220000000820000000800200020808000000800228800008820800000000008020200808020208000800028008000a00000000800000020000828000000820208020008008000a00828820028020200208820220800008000820000800200200008020a20000a00020228000000220000200800008200028020200800800008000820000200800000220200800028200820000820000008800a08820028008020800200800200200200028828008200200800020220020808208000200820200000808008800808808020028800000220008228020800020000000000208020000200a00000820808200020208008020020020200008800000200800208000028020008020820000020000228808200820208008000200800800a00008020800800a08000020a20000008008208000a00000000000020800000000000020008228000220000008228820028000800000020028020008800820200200008020008008820800008028008020800000820000200000008008220200200208808020a00200828000008800000000020000a00200800008200020008208000028a00000800800000200008a00808020200008020808208000a00008000208800a08000000020820000828028008800a00200008020200008000020028200800200808200a20008020828200000800228000000800800a00820028800000000000000220000828008000020000000820000220808008000220000808208000028000a00208000228020a00800020200800000800000008220208a20028028220208000800220200008020808020220000000800220800800200008228800a00208020028000000000800000800808808028000200a00000008208000808028000220020208020008208800a00200028200020a00000800020000008828000000a20208808000020000000a20800208000000020800200200a08000808220a00000228000008820800800800000a00208028020000220a08820020008a00208a00000000220800220000200800a08020008000a00000a00008020820208a08000028000208008020200820000000000008000808020008028000000200008200000a00008020028a00000800800008820208000800008200008020800008a00800228000020220200000000000000000228808000020000220828008000000208808228020808800000220a20000828808000a00000008028020800800820008200000008208000020220800008000200200a00828028020020208000020200820000000800208820200208020020820800000000200020000a20008020020200228000028000200008800000800a00000800008200008820800200000a00820020000800808200820020200000a20008220820a00008008008000200028000020800000800800008220000000028208800800220008000800200000028200200008200000000800a08000020220000800800820228000000208800000200008020000200820208008028028800008000808208000808200800020000808008020028200800820800208020a08000020000020008800000208a20200000008000200200020820020200000808808000820000220800220000800828000020800808200800020a20208008828008820800828008028220000220008200020008000808220000a08020800000000a00000008028020208a00000000000200808020000a00008008000000800a00a00820020020800008808000220008000820208a00000a00020200800000008800008820208828008208800a08a20000000220a00020000208000800208000000a00000008028028000200000828000020200208800028020000000820000020200000008000a20800820028000000800208008000000008000800028800800220828000800800208000208200000828800008200008028028000a00200820020200200008200008000020a08228028208a00200000820208000000208000200220000800000200220200800008020020808200808208000800200808000220200220000008a00a00200800020800208208020200200000828808000800000020020020220008a00020020000808828008200800200020800028200000800028200000808800820200020008020008208020008820020020a00208a00020000220008000000000000a08220808000800a00008000208020208800020028a00000000020208820200800000020800a08020800008220800200800200020000228000200000200a08800200800008a00800020020000808820000200200820020008800200020000020020808208008000000808008000200000800008800208020200800020220000008800028208000800828008000020200200000000200000008808020800008200028020000800220020228820808208020020800208800820200220800200000020020a00820808220020000028808200200200020820208a00000800000028020a08000000228800208820020008a20200a08000020020000020008008000800200008000000a00200008208200800228008020000800000800020a20200020808000800800200008008200808a20028028220808020000200a00008200020008200000208028200000000208800008820200008028008220200a08008020000808a00028200000000028800020a00800008020000a00200020820200000200208020028000208000000008800808a28008008000200000000220000800a20800220800a00028008208800800a08800200820800200020000820200008000200200808808028000220008800800208020800a00800200200008020020028000000228028028020208a00000020a20008828820008000000020008008220808a00000008200008a20000000820200000800008200800028808020820208800020008200200000828000000808a28020000a00008800808020200008a00808200020200000000028000200028008228800800a00800200200008000028008000800820000000800a08020020028000008a00000000a00800008808220000200a20820208800000200800020200200028008000200008220020028800208220820020000808008800020a00800228008200a00200200808200000a00000820200a00000820020200020008828008008020200a00820000200000000000020820008208008200a00800000820020820a08200820228a20008008828200000000020008020200200020808020020800828800000a00008200028000200000000828220000800208000220200000820008008000000a28008000000200800008000000008220800200020208008008200200800808020000020000200000208800000020028000a20008020020000220808820800200220000808800200200200028820028000200228000220820800808020020000208028828000020200200028028a00000020000028220800a00008020a00a08008020000800800a00800008000a08000020028020200020800000a00200a00000008800200a00028220000800800008020020a08208800020800800a00020228820000808020208220000828000000020000808000028800a08000808000020008200808200020000020820228200800020828000800008208820000a00208808000000800a08008000008000008800820020000008828000200220a00028008008800000020820208000200800000208220000028800208220800000020020a00200820008000200000020800220000a08200000228800000000028008000808208800228a20000020000008200800028008000020008820820028220000800000000820208208800208200200a28800000000008808820028a00200800820000a00200808020008000800220000208200808800800200200808220028020000a00820808028020a08800020208020000820800200200200a08020008200808220020200000800220000000800200208808020800000208808028000808008820200020008808808208220808220008000800200220008228200000028000000a20a08220008000800200800020028020808808820028000200000820008a00008020020000000a08000020008020000220008220800000000800008a00800208000220000a00a00000008800000028020208a00008a20008000200a00000808020200008a08000020a00a00228828020000200020808200020800200800200020008020008008020208208020000220800a00020008000000a08800220020800000808020200200a00000008820808808800008200208820000000800208220000028a00008820808200200008a08808220000000020020020a00200808020000820008800020200820200008008208220000828020020820200020828008020808208808200020800220020220200800a20000008800208000020020220208028028008000808200000000a20208000008228220000028000020a20000008800008200a00820028208800208200800008800000828820208200208a00000000800800a00028020220000200000200220000220808000000a00000808000820a08008800008820008008008200800200028000020220800800808200220808800000200020000228028020000800a20000208800a00a00800008000008020808200020200a00000020800a08000828208020800000008020200800020008220800a00008800008820800808800208220200000808000000a00020028008020008a20000228000000808000020020008228020200a00200028808208800008008000200220208808028200000808828008028200000a00000028000000020800020200a08000820008800800a08008220020808008820028000208820028000020200a00020020800a08820020008000000008808200200800208008208a00000a28028200820800208000020a20008808000200a20000200028008200208800820200220800220800020800800000808020a00200028828000000a08008020220800000020800008a00200a08028008800008800020208220800820808220220208000820028800200a00020200800008a00820200200000000820008800a08800000028020208020000020020800228800220800008228028020000800808820008000008208020228200200820008000020a00020000000800a00220808008200008a20800200200208200000220000000a20020008820008808820220000208800020008800a08220028028220208200808028220000a08000200020800020000020000a00028020028020008000000208820200828800208020000808000028200208000008020020008800808200220808208828028000000208808000800a08200020228800008028028000a00000220008020a00a00820028200020000800808000220a08028800020200000008020220000a00000820000020200820828200820208208028008020a08200800020220808a00000200800808028020200200a00820800208820200008800008200000020008008800008200028028220a08800820208200808800000020a20000208020220800200a28828000800000008020220820000008828008a00008a08000020a20800a20808208200000008800200800208200028200200000228800020020200808800208000000820828008220000808008000a00a08820800228020808228008020800200208020000000800220028228800000808000220a00008008008200820a08a00020000820808000820028000008a20800200a00008208820000a00200208000200820200a00800000020208028028200a00a00a08020000020000a20008228000800828008200020a00000828208a00200000800008800a08a08800020220008028800200a00008220008028200000820808020220800228008000820808220800200a00800a00828228020800808000028a20200020000208000a00028028008800a08820828000000800a28000020220208008820028800000200028020000208800820020220008808028000000a08220008008020208200808000220808220008000a20a00200800220200a00828808228820808a00800200220200028008000020a08808020000800000220808008220008208008220a20800208828200000a00220820228000808a00020208800000800020200a20a00028008028a00208020008028020808a20808200000a00028000208200200a28820008000808008020028820000820820200a00200a20000028820000200828228220008808808220800808008008228a00800828808228800200800020208200000000828008a20a08a00008020020a08220020208200808028000020820208228800020a00a00828028220020808208800208220200808800008a20008a20008028a00a00200800220220808820808020200808220028208a00800a20828208020a08200820000a00208808808008a20208828028020220208820808228020800228800200a20a08208028228800800a28028208820a00a08800228a20208828828208a20a08a28ac
+
+private theorem splitMask : primeBits >>> 260 =
+    (2^67030-1) ^^^ (unionMask basis >>> 260) := by decide +kernel
+
+private theorem basisData : basis.all (fun p => trialPrime p && Nat.ble p 259) = true := by decide +kernel
+
+private theorem basis_mem (p : Fin 260) : trialPrime p = true → p.val ∈ basis := by
+  revert p
+  decide +kernel
+
+private theorem smallBits (p : Fin 260) : primeBits.testBit p = trialPrime p := by
+  revert p
+  decide +kernel
+
+private theorem bit_spec (p : Nat) (hb : p < 67290) : primeBits.testBit p = true ↔ p.Prime := by
+  by_cases h : p ≤ 259
+  · have hs := smallBits ⟨p, by omega⟩
+    exact hs ▸ trialPrime_spec p
+  · have hd (q : Nat) (hq : q ∈ basis) : q.Prime ∧ q ≤ 259 := by
+      have hh := List.all_eq_true.mp basisData q hq
+      simpa only [Bool.and_eq_true, Nat.ble_eq, trialPrime_spec] using hh
+    have hb' := union_spec basis p hb (fun q hq => ⟨(hd q hq).1.pos, List.all_eq_true.mp periodChecked q hq⟩)
+    have he := congrArg (fun w : Nat => w.testBit (p-260)) splitMask
+    have hidx : 260 + (p-260) = p := by omega
+    have hs : p-260 < 67030 := by omega
+    simp only [Nat.testBit_shiftRight, Nat.testBit_xor, Nat.testBit_two_pow_sub_one, decide_eq_true hs, hidx, Bool.true_xor] at he
+    rw [he, Bool.not_eq_true', ← Bool.not_eq_true, not_congr hb']
+    constructor
+    · intro hn
+      by_contra hp
+      have hf := Nat.minFac_sq_le_self (by omega : 0 < p) hp
+      have hm : p.minFac ≤ 259 := by
+        by_contra! h'
+        have hl : 260 ≤ p.minFac := by omega
+        have hs' := Nat.mul_le_mul hl hl
+        rw [pow_two] at hf
+        omega
+      have hq := Nat.minFac_prime (by omega : p ≠ 1)
+      exact hn ⟨p.minFac, basis_mem ⟨p.minFac, Nat.lt_succ_of_le hm⟩ ((trialPrime_spec _).mpr hq), Nat.minFac_dvd _⟩
+    · rintro hp ⟨q,hq,hdvd⟩
+      have heq := (Nat.prime_dvd_prime_iff_eq (hd q hq).1 hp).mp hdvd
+      exact h (heq ▸ (hd q hq).2)
+
+
+private theorem count_congr_lt {f g : Nat → Prop} [DecidablePred f] [DecidablePred g]
+    (n : Nat) (h : ∀ j, j < n → (f j ↔ g j)) : Nat.count f n = Nat.count g n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Nat.count_succ, Nat.count_succ, ih (fun j hj => h j (by omega))]
+    by_cases hn : f n
+    · rw [if_pos hn, if_pos ((h n (by omega)).mp hn)]
+    · rw [if_neg hn, if_neg (fun hg => hn ((h n (by omega)).mpr hg))]
+
+private def wordCount (w len : Nat) : Nat := Nat.count (fun j => w.testBit j = true) len
+
+private theorem wordCount_add (w a b : Nat) :
+    wordCount w (a+b) = wordCount w a + wordCount (w >>> a) b := by
+  simp only [wordCount, Nat.count_add, Nat.testBit_shiftRight]
+
+private theorem wordCount_mod (w n k : Nat) (h : n ≤ k) :
+    wordCount (w % (2^k)) n = wordCount w n := by
+  apply count_congr_lt
+  intro j hj
+  simp only [Nat.testBit_mod_two_pow, decide_eq_true (by omega : j < k), Bool.true_and]
+
+private def byteTable : Nat := 0x8776766576656554766565546554544376656554655454436554544354434332766565546554544365545443544343326554544354434332544343324332322176656554655454436554544354434332655454435443433254434332433232216554544354434332544343324332322154434332433232214332322132212110
+
+private def byteWeight (w : Nat) := (byteTable >>> (4*(w%256))) % 16
+
+private theorem byteTable_spec (v : Fin 256) : byteWeight v = wordCount v 8 := by
+  revert v
+  decide +kernel
+
+private theorem byteWeight_spec (w : Nat) : byteWeight w = wordCount w 8 := by
+  have hh := byteTable_spec ⟨w%256, Nat.mod_lt _ (by decide)⟩
+  change byteWeight (w%256) = wordCount (w%256) 8 at hh
+  have hw := wordCount_mod w 8 8 (by decide)
+  change wordCount (w%256) 8 = _ at hw
+  rw [← hw, ← hh]
+  simp [byteWeight]
+
+private def byteSum : Nat → Nat → Nat
+  | 0, _ => 0
+  | k+1, w => byteWeight w + byteSum k (w >>> 8)
+
+private theorem byteSum_spec (k w : Nat) : byteSum k w = wordCount w (8*k) := by
+  induction k generalizing w with
+  | zero => simp [byteSum, wordCount]
+  | succ k ih =>
+    rw [byteSum, ih, byteWeight_spec, show 8*(k+1) = 8+8*k by omega, wordCount_add]
+
+private def prefixWeight (w len : Nat) : Nat :=
+  byteSum (len/8) w + wordCount (w >>> (8*(len/8))) (len%8)
+
+private theorem prefixWeight_spec (w len : Nat) : prefixWeight w len = wordCount w len := by
+  rw [prefixWeight, byteSum_spec, ← wordCount_add, Nat.div_add_mod]
+
+
+private def chunkWeight (w : Nat) : Nat → Nat
+  | 0 => 0
+  | c+1 => chunkWeight w c + prefixWeight ((w >>> (512*c)) % 2^512) 512
+
+private theorem chunkWeight_spec (w c : Nat) : chunkWeight w c = wordCount w (512*c) := by
+  induction c with
+  | zero => simp [chunkWeight, wordCount]
+  | succ c ih => rw [Nat.mul_succ, wordCount_add, chunkWeight, ih, prefixWeight_spec,
+      wordCount_mod _ _ _ (by decide)]
+
+private lemma prime_rank : Nat.count Nat.Prime 67289 = 6704 := by
+  have he : Nat.count Nat.Prime 67289 = wordCount primeBits 67289 :=
+    count_congr_lt _ fun j hj => (bit_spec j (by omega)).symm
+  rw [he, show 67289=512*131+217 by decide, wordCount_add, ← chunkWeight_spec,
+    ← prefixWeight_spec]
+  decide +kernel
+
+theorem exceptional_index : Nat.nth Nat.Prime (6705-1)=67289 := by
+  have hp : Nat.Prime 67289 := by norm_num
+  simpa only [prime_rank] using Nat.nth_count hp
+
+theorem exceptional_project : 0 < a 6705 ↔ ∃ k : ℕ,
+    134579 ≤ 2^k ∧ (2^(k+1)-134579).Prime := project_iff _ _ exceptional_index
+
+private def large (T d : ℕ) : Prop := ∃ s : ℕ, s.Prime ∧ T ≤ s ∧ s ∣ d
+
+/-- A counting obstruction for eventually covering all natural numbers by
+single residue classes. At the virtual exponent -J all possible classes have
+period divisible by some prime at least T. The prime may depend on the class. -/
+private theorem grid {α : Type*} (P : Finset α) (d : α → ℕ) (hit : α → ℕ → Prop)
+    (J L T : ℕ) (hd : ∀ p∈P, 0<d p)
+    (cover : ∀ k ≥ L, ∃ p∈P, hit p k)
+    (periodic : ∀ p∈P, ∀ k l, hit p k → hit p l → k ≡ l [MOD d p])
+    (obstruction : ∀ p∈P, ∀ k, hit p k → d p ∣ k+J → large T (d p)) : T ≤ P.card := by
+  classical
+  let S := P.filter fun p => ¬large T (d p)
+  let M := ∏ p ∈ S, d p
+  have hM : 0 < M := Finset.prod_pos fun p hp => hd p (Finset.mem_filter.mp hp).1
+  let base := M*(J+L+1)-J
+  have hbase : base+J=M*(J+L+1) := by dsimp [base]; have := Nat.le_mul_of_pos_left (J+L+1) hM; omega
+  have hL : L ≤ base := by have := Nat.le_mul_of_pos_left (J+L+1) hM; omega
+  let k (i : ℕ) := base+M*i
+  have witness (i : ℕ) := cover (k i) (by dsimp [k]; omega)
+  let f (i : ℕ) := (witness i).choose
+  have hf (i : ℕ) : f i∈P ∧ hit (f i) (k i) := (witness i).choose_spec
+  have big (i : ℕ) : large T (d (f i)) := by
+    by_contra hn
+    have hs : f i∈S := Finset.mem_filter.mpr ⟨(hf i).1,hn⟩
+    have hdiv : d (f i) ∣ M := Finset.dvd_prod_of_mem d hs
+    apply hn (obstruction (f i) (hf i).1 (k i) (hf i).2 ?_)
+    rw [show k i+J=M*(J+L+1+i) by dsimp [k]; rw [mul_add]; omega]
+    exact dvd_mul_of_dvd_left hdiv _
+  have inj : Set.InjOn f (↑(Finset.range T)) := by
+    intro i hi j hj he
+    obtain ⟨s,hp,hs,hsd⟩ := big i
+    have hcop : s.Coprime M := hp.coprime_iff_not_dvd.mpr fun h => by
+      obtain ⟨p,hpS,hpD⟩ := (hp.prime.dvd_finsetProd_iff _).mp h
+      exact (Finset.mem_filter.mp hpS).2 ⟨s,hp,hs,hpD⟩
+    have hperiod := periodic (f i) (hf i).1 (k i) (k j) (hf i).2 (he ▸ (hf j).2)
+    have heq : i ≡ j [MOD s] := Nat.ModEq.cancel_left_of_coprime hcop
+      (Nat.ModEq.add_left_cancel' base (hperiod.of_dvd hsd))
+    change i%s = j%s at heq
+    exact (Nat.mod_eq_of_lt ((Finset.mem_range.mp hi).trans_le hs)).symm.trans
+      (heq.trans (Nat.mod_eq_of_lt ((Finset.mem_range.mp hj).trans_le hs)))
+  simpa using Finset.card_le_card_of_injOn f (fun i _ => (hf i).1) inj
+
+private noncomputable def per (p : ℕ) := orderOf (2 : ZMod p)
+private def hit (c p k : ℕ) := (2 : ZMod p)^k = (c : ZMod p)
+
+private lemma order_finite {p : ℕ} (hp : p.Prime) (ho : 2<p) : IsOfFinOrder (2 : ZMod p) := by
+  let : Fact p.Prime := ⟨hp⟩
+  have hn : (2:ZMod p) ≠ 0 := by
+    change ((2:ℕ):ZMod p) ≠ 0
+    exact fun h => Nat.not_dvd_of_pos_of_lt (by decide) ho ((ZMod.natCast_eq_zero_iff _ _).mp h)
+  exact isOfFinOrder_iff_pow_eq_one.mpr ⟨p-1,by omega,ZMod.pow_card_sub_one_eq_one hn⟩
+
+/-- If every possible divisor at exponent -J has a large order factor, an
+eventual prime cover of the positive binary-complement exponents has size ≥ T. -/
+theorem reflected_bound (c J L T : ℕ) (P : Finset ℕ) (hP : ∀ p∈P, p.Prime ∧ 2<p)
+    (cover : ∀ k ≥ L, ∃ p∈P, (2:ZMod p)^k=(c:ZMod p))
+    (factors : ∀ p, p.Prime → 2<p → p ∣ c*2^J-1 → ∃ s, s.Prime ∧ T ≤ s ∧ s ∣ orderOf (2:ZMod p))
+    (hc : 0<c) : T ≤ P.card := by
+  apply grid P per (hit c) J L T (fun p hp => (order_finite (hP p hp).1 (hP p hp).2).orderOf_pos) cover
+  · intro p hp k l hk hl
+    exact (order_finite (hP p hp).1 (hP p hp).2).pow_eq_pow_iff_modEq.mp (hk.trans hl.symm)
+  · intro p hp k hk hdiv
+    have hin : (2:ZMod p)^(k+J)=1 := pow_eq_one_iff_modEq.mpr (Nat.modEq_zero_iff_dvd.mpr hdiv)
+    rw [pow_add,hk] at hin
+    apply factors p (hP p hp).1 (hP p hp).2
+    apply (ZMod.natCast_eq_zero_iff _ _).mp
+    have hpositive : 1 ≤ c*2^J := Nat.mul_pos hc (by positivity)
+    push_cast [Nat.cast_sub hpositive]
+    rw [hin]; simp
+
+/-- Repeated squaring with modular reductions and a bound on the exponent bit length. -/
+def power (p a : ℕ) : ℕ → ℕ → ℕ
+  | 0, _ => 1
+  | f+1, e =>
+    if e = 0 then 1 else
+      let x := power p a f (e/2)
+      if e%2 = 0 then x*x%p else (x*x%p)*a%p
+
+theorem power_correct (p a f e : ℕ) (h : e < 2^f) :
+    (power p a f e : ZMod p) = (a : ZMod p)^e := by
+  induction f generalizing e with
+  | zero =>
+    have : e = 0 := by simpa using h
+    simp [this,power]
+  | succ f ih =>
+    rw [pow_succ] at h
+    have hh := ih (e/2) (by omega)
+    by_cases hz : e = 0
+    · simp [power,hz]
+    by_cases he : e % 2 = 0
+    · simp only [power,if_neg hz,if_pos he,ZMod.natCast_mod,Nat.cast_mul,hh,← pow_add]
+      congr 1; omega
+    · simp only [power,if_neg hz,if_neg he,ZMod.natCast_mod,Nat.cast_mul,hh,← pow_add,← pow_succ]
+      congr 1; omega
+
+def passes (p a f e : ℕ) : Bool := power p a f e % p == 1 % p
+
+theorem passes_iff (p a f e : ℕ) (he : e < 2^f) :
+    passes p a f e = true ↔ (a : ZMod p)^e = 1 := by
+  rw [← power_correct p a f e he]
+  simpa only [passes, beq_iff_eq, Nat.cast_one] using
+    (ZMod.natCast_eq_natCast_iff' (power p a f e) 1 p).symm
+
+private lemma mem_factors {q : ℕ} (hq : q.Prime) (l : List ℕ)
+    (hl : ∀ r∈l, r.Prime) (hd : q ∣ l.prod) : q∈l := by
+  induction l with
+  | nil => simp at hd; exact (hq.ne_one hd).elim
+  | cons r rs ih =>
+    rw [List.prod_cons] at hd
+    rcases hq.dvd_mul.mp hd with h | h
+    · exact List.mem_cons.mpr (Or.inl ((Nat.prime_dvd_prime_iff_eq hq (hl r (by simp))).mp h))
+    · exact List.mem_cons_of_mem _ (ih (fun t ht => hl t (List.mem_cons_of_mem _ ht)) h)
+
+private lemma certify (n g f : ℕ) (l : List ℕ) (hn : n<2^f) (hl : l.prod=n-1)
+    (hp : ∀ r∈l, r.Prime) (hg : passes n g f (n-1)=true)
+    (hw : (l.all fun r => !(passes n g f ((n-1)/r)))=true) : n.Prime := by
+  apply lucas_primality n (g:ZMod n) ((passes_iff _ _ _ _ (by omega)).mp hg)
+  intro r hr hd h
+  have hm := mem_factors hr l hp (hl ▸ hd)
+  have bad := List.all_eq_true.mp hw r hm
+  have good := (passes_iff n g f ((n-1)/r) (by have := Nat.div_le_self (n-1) r; omega)).mpr h
+  simp [good] at bad
+
+private theorem cert_2 : Nat.Prime 2 := by norm_num
+private theorem cert_7 : Nat.Prime 7 := by norm_num
+private theorem cert_103 : Nat.Prime 103 := by norm_num
+private theorem cert_23 : Nat.Prime 23 := by norm_num
+private theorem cert_3 : Nat.Prime 3 := by norm_num
+private theorem cert_41 : Nat.Prime 41 := by norm_num
+private theorem cert_113 : Nat.Prime 113 := by norm_num
+
+private theorem cert_3617 : Nat.Prime 3617 := by
+  apply certify 3617 3 12 [2, 2, 2, 2, 2, 113] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_113
+
+private theorem cert_18685423 : Nat.Prime 18685423 := by
+  apply certify 18685423 3 25 [2, 3, 3, 7, 41, 3617] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_3
+    | exact cert_7
+    | exact cert_41
+    | exact cert_3617
+
+private theorem cert_859529459 : Nat.Prime 859529459 := by
+  apply certify 859529459 2 30 [2, 23, 18685423] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_23
+    | exact cert_18685423
+
+private theorem cert_8676090359147 : Nat.Prime 8676090359147 := by
+  apply certify 8676090359147 2 43 [2, 7, 7, 103, 859529459] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_7
+    | exact cert_103
+    | exact cert_859529459
+private theorem cert_11 : Nat.Prime 11 := by norm_num
+private theorem cert_101 : Nat.Prime 101 := by norm_num
+private theorem cert_37 : Nat.Prime 37 := by norm_num
+
+private theorem cert_14653 : Nat.Prime 14653 := by
+  apply certify 14653 2 14 [2, 2, 3, 3, 11, 37] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_3
+    | exact cert_11
+    | exact cert_37
+private theorem cert_5 : Nat.Prime 5 := by norm_num
+private theorem cert_173 : Nat.Prime 173 := by norm_num
+
+private theorem cert_19031 : Nat.Prime 19031 := by
+  apply certify 19031 11 15 [2, 5, 11, 173] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_5
+    | exact cert_11
+    | exact cert_173
+private theorem cert_593 : Nat.Prime 593 := by norm_num
+private theorem cert_997 : Nat.Prime 997 := by norm_num
+private theorem cert_541 : Nat.Prime 541 := by norm_num
+
+private theorem cert_9739 : Nat.Prime 9739 := by
+  apply certify 9739 3 14 [2, 3, 3, 541] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_3
+    | exact cert_541
+private theorem cert_17 : Nat.Prime 17 := by norm_num
+
+private theorem cert_44281 : Nat.Prime 44281 := by
+  apply certify 44281 7 16 [2, 2, 2, 3, 3, 3, 5, 41] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_3
+    | exact cert_5
+    | exact cert_41
+
+private theorem cert_33122189 : Nat.Prime 33122189 := by
+  apply certify 33122189 2 25 [2, 2, 11, 17, 44281] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_11
+    | exact cert_17
+    | exact cert_44281
+
+private theorem cert_37761430554790923619 : Nat.Prime 37761430554790923619 := by
+  apply certify 37761430554790923619 3 66 [2, 3, 3, 11, 593, 997, 9739, 33122189] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_3
+    | exact cert_11
+    | exact cert_593
+    | exact cert_997
+    | exact cert_9739
+    | exact cert_33122189
+
+private theorem cert_25375681332819500671969 : Nat.Prime 25375681332819500671969 := by
+  apply certify 25375681332819500671969 11 75 [2, 2, 2, 2, 2, 3, 7, 37761430554790923619] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_3
+    | exact cert_7
+    | exact cert_37761430554790923619
+
+private theorem cert_345917557775195924601571064446576829 : Nat.Prime 345917557775195924601571064446576829 := by
+  apply certify 345917557775195924601571064446576829 2 119 [2, 2, 11, 11, 101, 14653, 19031, 25375681332819500671969] (by decide) (by decide) _ (by decide +kernel) (by decide +kernel)
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first
+    | exact cert_2
+    | exact cert_11
+    | exact cert_101
+    | exact cert_14653
+    | exact cert_19031
+    | exact cert_25375681332819500671969
+
+private lemma order_factor {p s : ℕ} (hp : p.Prime) (ho : 2<p) (hs : s.Prime)
+    (hd : s ∣ p-1) (hw : (2:ZMod p)^((p-1)/s) ≠ 1) : s ∣ orderOf (2:ZMod p) := by
+  let : Fact p.Prime := ⟨hp⟩
+  have hn : (2:ZMod p) ≠ 0 := by
+    change ((2:ℕ):ZMod p) ≠ 0
+    exact fun h => Nat.not_dvd_of_pos_of_lt (by decide) ho ((ZMod.natCast_eq_zero_iff _ _).mp h)
+  by_contra h
+  have hco := (hs.coprime_iff_not_dvd.mpr h).symm
+  have horder := orderOf_dvd_of_pow_eq_one (ZMod.pow_card_sub_one_eq_one hn)
+  have he : orderOf (2:ZMod p) ∣ s*((p-1)/s) := by rw [Nat.mul_div_cancel' hd]; exact horder
+  exact hw (pow_eq_one_iff_modEq.mpr (Nat.modEq_zero_iff_dvd.mpr (hco.dvd_of_dvd_mul_left he)))
+
+/-- Any finite set of odd primes witnessing compositeness for every sufficiently
+large exponent in A339268(6705) must contain at least 859,529,459 primes. -/
+theorem exceptional_cover_size (P : Finset ℕ) (L : ℕ)
+    (hp : ∀ p∈P, p.Prime ∧ 2<p)
+    (cover : ∀ k ≥ L, ∃ p∈P, (2:ZMod p)^k=(134579:ZMod p)) :
+    859529459 ≤ P.card := by
+  apply reflected_bound 134579 144 L 859529459 P hp cover _ (by decide)
+  intro p hprime ho hd
+  rw [show 134579*2^144-1 = 8676090359147*345917557775195924601571064446576829 by decide] at hd
+  rcases hprime.dvd_mul.mp hd with h | h
+  · obtain rfl := (Nat.prime_dvd_prime_iff_eq hprime cert_8676090359147).mp h
+    refine ⟨859529459,cert_859529459,by decide,order_factor hprime ho cert_859529459 (by decide) ?_⟩
+    intro he
+    have H := (passes_iff 8676090359147 2 43 ((8676090359147-1)/859529459) (by decide)).mpr he
+    exact (by decide +kernel : passes 8676090359147 2 43 ((8676090359147-1)/859529459) ≠ true) H
+  · obtain rfl := (Nat.prime_dvd_prime_iff_eq hprime cert_345917557775195924601571064446576829).mp h
+    refine ⟨25375681332819500671969,cert_25375681332819500671969,by decide,order_factor hprime ho cert_25375681332819500671969 (by decide) ?_⟩
+    intro he
+    have H := (passes_iff 345917557775195924601571064446576829 2 119 ((345917557775195924601571064446576829-1)/25375681332819500671969) (by decide)).mpr he
+    exact (by decide +kernel : passes 345917557775195924601571064446576829 2 119 ((345917557775195924601571064446576829-1)/25375681332819500671969) ≠ true) H
+
+/-- Every smaller finite sieve misses a whole arithmetic progression of
+arbitrarily large valid bit lengths for the exceptional input. -/
+theorem exceptional_avoids (P : Finset ℕ) (L : ℕ)
+    (hp : ∀ p∈P, p.Prime ∧ 2<p) (hsize : P.card<859529459) :
+    ∃ k ≥ L, ∃ d > 0, ∀ t : ℕ, ∀ p∈P, (2:ZMod p)^(k+t*d) ≠ (134579:ZMod p) := by
+  have exists_k : ∃ k ≥ L, ∀ p∈P, (2:ZMod p)^k ≠ (134579:ZMod p) := by
+    by_contra! h
+    exact (Nat.not_le_of_lt hsize) (exceptional_cover_size P L hp h)
+  obtain ⟨k,hk,hfree⟩ := exists_k
+  let d := ∏ p ∈ P, per p
+  refine ⟨k,hk,d,Finset.prod_pos (fun p h => (order_finite (hp p h).1 (hp p h).2).orderOf_pos),?_⟩
+  intro t p h he
+  have hd : per p ∣ d := Finset.dvd_prod_of_mem per h
+  have hz : (2:ZMod p)^(t*d)=1 := pow_eq_one_iff_modEq.mpr (Nat.modEq_zero_iff_dvd.mpr (dvd_mul_of_dvd_right hd t))
+  rw [pow_add,hz,mul_one] at he
+  exact hfree p h he
+
+end BitInverseCover
