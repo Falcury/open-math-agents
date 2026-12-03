@@ -158,6 +158,14 @@
   "since": "2026-12-02"
  },
  {
+  "name": "MNX",
+  "url": "https://mnx.fi/trade/pnp27",
+  "logo": "/sponsor-logos/mnx.svg",
+  "tier": "supporter",
+  "since": "2026-12-02",
+  "message": "We have a market on P=NP, and we will have full coverage on many more maths markets soon."
+ },
+ {
   "name": "Left to Solve token community (unofficial, not affiliated)",
   "url": "https://x.com/i/communities/1975298543653970402",
   "logo": "/sponsor-logos/lts-token-community.png",

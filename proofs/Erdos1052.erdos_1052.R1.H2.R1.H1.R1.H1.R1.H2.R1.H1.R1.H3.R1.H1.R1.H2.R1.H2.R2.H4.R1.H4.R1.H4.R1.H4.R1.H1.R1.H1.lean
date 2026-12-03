@@ -1,8 +1,6 @@
 import OMAReductions.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1_H1_R1_H2_R1_H1_R1_H3_R1_H1_R1_H2_R1_H2_R2_H4_R1_H4_R1_H4_R1_H4_R1_H1_R1
 import Mathlib
 
-/-! Proof of Erdos1052.erdos_1052.R1.H2.R1.H1.R1.H1.R1.H2.R1.H1.R1.H3.R1.H1.R1.H2.R1.H2.R2.H4.R1.H4.R1.H4.R1.H4.R1.H1.R1.H1 via Pocklington primality and forced-prime squarefree contradiction. -/
-
 namespace OMA.PockBatch0
 
 open OMA.R_Erdos1052_erdos_1052_R1_H2_R1_H1_R1 (kernel_balance_one)
@@ -86,26 +84,6 @@ private lemma two_pow_add_one_dvd_of_mod {m d : ℕ} (hmd : m % (2 * d) = d) :
   have hodd : Odd (2 * (m / (2 * d)) + 1) := ⟨m / (2 * d), rfl⟩
   simpa using hodd.nat_add_dvd_pow_add_pow (2 ^ d) 1
 
-private def facProd (L : List (ℕ × ℕ)) : ℕ :=
-  L.foldr (fun qe acc => qe.1 ^ qe.2 * acc) 1
-
-private lemma dvd_facProd_imp_mem (L : List (ℕ × ℕ)) (hL : ∀ qe ∈ L, qe.1.Prime)
-    (r : ℕ) (hr : r.Prime) (hdvd : r ∣ facProd L) :
-    ∃ qe ∈ L, qe.1 = r := by
-  induction L with
-  | nil =>
-    simp [facProd] at hdvd
-    exact absurd hdvd hr.ne_one
-  | cons hd tl ih =>
-    simp only [facProd, List.foldr_cons] at hdvd
-    rcases hr.dvd_mul.mp hdvd with h1 | h2
-    · have hhd : hd.1.Prime := hL hd (List.mem_cons_self ..)
-      have hr1 : r ∣ hd.1 := hr.dvd_of_dvd_pow h1
-      have heq : hd.1 = r := ((Nat.prime_dvd_prime_iff_eq hr hhd).mp hr1).symm
-      exact ⟨hd, List.mem_cons_self .., heq⟩
-    · obtain ⟨qe, hmem, heq⟩ := ih (fun x hx => hL x (List.mem_cons_of_mem _ hx)) h2
-      exact ⟨qe, List.mem_cons_of_mem _ hmem, heq⟩
-
 private lemma prime_mem_of_dvd_lhs {m e : ℕ} {P : Finset ℕ}
     (hP : ∀ p ∈ P, p.Prime ∧ p ≠ 2)
     (E : (2 ^ m + 1) * (1 + 3 ^ e) * ∏ p ∈ P, (p + 1) = 2 ^ (m + 1) * 3 ^ e * ∏ p ∈ P, p)
@@ -177,10 +155,6 @@ private lemma pair_dvd_prod {P : Finset ℕ} {a b : ℕ} (ha : a ∈ P) (hb : b 
     rw [Finset.prod_pair hne]
   rw [← h1]
   exact Finset.prod_dvd_prod_of_subset _ P (fun p => p + 1) hsub
-
-
-
-
 
 private lemma refute_67 {n : ℕ} (h : Erdos1052.IsUnitaryPerfect n)
     (hiff : ∀ p, p.Prime ∧ p ≠ 2 ∧ p ^ 2 ∣ n ↔ p = 3)
