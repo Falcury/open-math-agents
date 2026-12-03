@@ -16,3 +16,4 @@ watchdog restart 2026-12-03T12:26:47Z: batch-check refused 12:12:15 after the 11
 watchdog restart 2026-12-03T13:07:38Z: batch-check refused 12:44:40 after the 12:26 restart
 watchdog restart 2026-12-03T13:29:03Z: batch-check refused 13:17:29 after the 13:07 restart
 watchdog restart 2026-12-03T15:03:51Z: batch-check refused 14:57:48 after the 13:29 restart
+watchdog restart 2026-12-03T15:49:16Z: batch-check refused 15:29:38 after the 15:04 restart
