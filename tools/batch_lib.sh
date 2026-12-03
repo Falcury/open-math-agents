@@ -11,8 +11,12 @@
 # fetched, a git timeout or error) in $2.missing; the map covers the others. $2.partial exists when the time budget or a
 # failed fetch left heads unfetched (the map is partial this pass, not just one batch unreadable). Returns 1 only when
 # nothing could be read; then the batches go ahead without this check (logged), as they do for the batches not covered.
+# Each head's file list is kept in $WS/.git/oma-open-map/<sha> once read (a head's own files do not change with main:
+# a new push is a new sha), so a later pass, or the site's lane on the same runner, reads only the heads it has not seen;
+# reading the heads not yet kept has its own budget (BATCH_MAP_DIFF_SECONDS, 600) after the fetches. A head whose files
+# cannot be read (a git timeout or error) is "not read" ($2.missing), never a failure of the whole map.
 build_open_paths() {
-  local queue=$1 out=$2 nums=() refs=() n a c mb sha ref chunk=() deadline left rc
+  local queue=$1 out=$2 nums=() refs=() n a c mb sha ref chunk=() deadline left rc kept files diff_deadline
   [[ -r $queue ]] || return 1
   : > "$out" && : > "$out.missing" && : > "$out.nohead" && rm -f "$out.partial" || return 1
   deadline=$(( $(date +%s) + ${BATCH_MAP_SECONDS:-240} ))
@@ -44,11 +48,17 @@ build_open_paths() {
   git -C "$WS" config fetch.writeCommitGraph true
   [[ -f $WS/.git/objects/info/commit-graph || -d $WS/.git/objects/info/commit-graphs ]] ||
     timeout 300 git -C "$WS" commit-graph write --reachable --split 2>/dev/null || true
+  kept="$WS/.git/oma-open-map"; mkdir -p "$kept" || return 1
+  diff_deadline=$(( $(date +%s) + ${BATCH_MAP_DIFF_SECONDS:-600} ))
   while read -r n a c; do
     [[ $n =~ ^[1-9][0-9]*$ ]] || continue
     sha=$(awk -v r="refs/pull/$n/head" '$2 == r { print $1; exit }' "$out.heads")
     if [[ -z $sha ]]; then echo "$n" >> "$out.nohead"; continue; fi   # no head on GitHub: it cannot land
-    if (( $(date +%s) > deadline + 120 )); then echo "$n" >> "$out.missing"; : > "$out.partial"; continue; fi   # out of time: not covered
+    if [[ $sha =~ ^[0-9a-f]{40}$ && -f $kept/$sha ]]; then   # read in an earlier pass: its files, as then
+      awk -v n="$n" -v a="$a" -v c="${c:-}" 'NF { print $0 "\t" n "\t" a "\t" c }' "$kept/$sha" >> "$out" || return 1
+      continue
+    fi
+    if (( $(date +%s) > diff_deadline )); then echo "$n" >> "$out.missing"; : > "$out.partial"; continue; fi   # out of time: not covered
     if ! GIT_NO_LAZY_FETCH=1 git -C "$WS" cat-file -e "$sha^{commit}" 2>/dev/null; then echo "$n" >> "$out.missing"; continue; fi
     # (merge-base exits 1 when the head shares no history with main: such a batch can never land, so it holds nothing;
     # a timeout or another error is "not read")
@@ -57,8 +67,10 @@ build_open_paths() {
     # off, so it is "not read", never "cannot land")
     if (( rc == 1 )) && [[ $(git -C "$WS" rev-parse --is-shallow-repository 2>/dev/null) == false ]]; then echo "$n" >> "$out.nohead"; continue; fi
     if (( rc != 0 )); then echo "$n" >> "$out.missing"; continue; fi
-    GIT_NO_LAZY_FETCH=1 timeout 60 git -C "$WS" diff --name-only --no-renames "$mb" "$sha" |
-      awk -v n="$n" -v a="$a" -v c="${c:-}" '{ print $0 "\t" n "\t" a "\t" c }' >> "$out" || return 1
+    # (a diff that fails or times out: this batch is not read, as above; the rest of the map stands)
+    files=$(GIT_NO_LAZY_FETCH=1 timeout 60 git -C "$WS" diff --name-only --no-renames "$mb" "$sha") || { echo "$n" >> "$out.missing"; continue; }
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] && { printf '%s\n' "$files" > "$kept/$sha.tmp" && mv -f "$kept/$sha.tmp" "$kept/$sha"; } 2>/dev/null || true
+    [[ -z $files ]] || awk -v n="$n" -v a="$a" -v c="${c:-}" 'NF { print $0 "\t" n "\t" a "\t" c }' <<< "$files" >> "$out" || return 1
   done < "$queue"
   [[ -s $out.missing ]] && echo "open batches with a head not in the map this pass (not fetched in time): $(wc -l < "$out.missing")" >&2
   [[ -s $out.nohead ]] && echo "open batches with no head on GitHub, or a head sharing no history with main (cannot land, not mapped): $(wc -l < "$out.nohead")" >&2
