@@ -148,19 +148,103 @@ private theorem two_squares {n u v : ℕ} (hu : 0 < u) (hv : 0 < v) (hn : u^2+v^
   · simp only [ne_eq, Prod.mk.injEq]
     omega
 
-private theorem exceptions_positive {n : ℕ}
-    (hn : n ∈ ({1,14,56,91,184,329,355,1016} : Finset ℕ)) : 0 < a n := by
-  apply (Set.ncard_pos (finite_reps n)).2
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2400000 in
+/-- Each of the eight exceptional primitive inputs has exactly one tuple.
+The bounded check enumerates the first three coordinates in absolute value;
+the norm determines the absolute value of the last coordinate. -/
+theorem exceptional_count {n : ℕ}
+    (hn : n ∈ ({1,14,56,91,184,329,355,1016} : Finset ℕ)) : a n = 1 := by
+  let signed (s : Bool) (k : ℕ) : ℤ := if s then -(k:ℤ) else k
+
+  have abs_sign (z : ℤ) : ∃ s, signed s z.natAbs = z := by
+    by_cases h : 0 ≤ z
+    · exact ⟨false,by simp [signed,abs_of_nonneg h]⟩
+    · exact ⟨true,by simp [signed,abs_of_neg (lt_of_not_ge h)]⟩
+
+  let verify (n : ℕ) (q : ℕ × ℕ × ℤ × ℤ) (x y k : ℕ) : Bool :=
+    let sum := x^2+y^2+k^2
+    let l := (n-sum).sqrt
+    if x=0 ∨ sum+l^2 ≠ n then true else
+      [false,true].all fun s => [false,true].all fun t =>
+      let z := signed s k
+      let w := signed t l
+      let cross := (x:ℤ)*y+(y:ℤ)*z+z*w
+      let root := cross.toNat.sqrt.sqrt
+      decide (cross ≠ (root:ℤ)^4 ∨ (x,y,z,w)=q)
+
+  have from_check {n : ℕ} {q : ℕ × ℕ × ℤ × ℤ}
+      (member : P n q.1 q.2.1 q.2.2.1 q.2.2.2)
+      (cert : ∀ i j k : Fin (n.sqrt+1), verify n q i j k = true) : a n = 1 := by
+    unfold a
+    apply Set.ncard_eq_one.mpr
+    refine ⟨q,Set.ext ?_⟩
+    rintro ⟨x,y,z,w⟩
+    change P n x y z w ↔ (x,y,z,w)=q
+    refine ⟨?_,fun h => by subst q; exact member⟩
+    rintro ⟨hx,⟨c,hc⟩,hn⟩
+    have norm : x^2+y^2+z.natAbs^2+w.natAbs^2=n := by
+      exact_mod_cast (show (x:ℤ)^2+(y:ℤ)^2+(z.natAbs:ℤ)^2+(w.natAbs:ℤ)^2=n by
+        simpa only [Int.natCast_natAbs,sq_abs] using hn)
+    have size {v : ℕ} (h : v^2 ≤ n) : v < n.sqrt+1 := Nat.lt_succ_of_le (Nat.le_sqrt'.2 h)
+    let i : Fin (n.sqrt+1) := ⟨x,size (by omega)⟩
+    let j : Fin (n.sqrt+1) := ⟨y,size (by omega)⟩
+    let k : Fin (n.sqrt+1) := ⟨z.natAbs,size (by omega)⟩
+    have root : (n-(x^2+y^2+z.natAbs^2)).sqrt = w.natAbs := by
+      rw [show n-(x^2+y^2+z.natAbs^2) = w.natAbs^2 by omega, Nat.sqrt_eq']
+    have cert' := cert i j k
+    change verify n q x y z.natAbs = true at cert'
+    obtain ⟨s,hs⟩ := abs_sign z
+    obtain ⟨t,ht⟩ := abs_sign w
+    have croot : (((c:ℤ)^4).toNat).sqrt.sqrt = c := by
+      rw [show (c:ℤ)^4 = ((c^2)^2:ℕ) by push_cast; ring]
+      simp only [Int.toNat_natCast, Nat.sqrt_eq']
+    simp only [verify,root,ne_eq,norm,not_true_eq_false,or_false,if_neg hx.ne',
+      List.all_eq_true] at cert'
+    have all := cert' s (by cases s <;> decide) t (by cases t <;> decide)
+    simpa [hs,ht,hc,croot] using all
   simp only [Finset.mem_insert, Finset.mem_singleton] at hn
   rcases hn with h | h | h | h | h | h | h | h <;> subst n
-  · exact ⟨(1,0,0,0),by norm_num [P]; exact ⟨0,by norm_num⟩⟩
-  · exact ⟨(3,1,-2,0),by norm_num [P]; exact ⟨1,by norm_num⟩⟩
-  · exact ⟨(6,4,-2,0),by norm_num [P]; exact ⟨2,by norm_num⟩⟩
-  · exact ⟨(4,7,-1,5),by norm_num [P]; exact ⟨2,by norm_num⟩⟩
-  · exact ⟨(10,4,-2,8),by norm_num [P]; exact ⟨2,by norm_num⟩⟩
-  · exact ⟨(18,1,-2,0),by norm_num [P]; exact ⟨2,by norm_num⟩⟩
-  · exact ⟨(17,1,-8,1),by norm_num [P]; exact ⟨1,by norm_num⟩⟩
-  · exact ⟨(2,20,6,-24),by norm_num [P]; exact ⟨2,by norm_num⟩⟩
+  · refine from_check (q := (1,0,0,0)) ?_ ?_
+    · exact ⟨by decide,⟨0,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+  · refine from_check (q := (3,1,-2,0)) ?_ ?_
+    · exact ⟨by decide,⟨1,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+  · refine from_check (q := (6,4,-2,0)) ?_ ?_
+    · exact ⟨by decide,⟨2,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+  · refine from_check (q := (4,7,-1,5)) ?_ ?_
+    · exact ⟨by decide,⟨2,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+  · refine from_check (q := (10,4,-2,8)) ?_ ?_
+    · exact ⟨by decide,⟨2,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+  · refine from_check (q := (18,1,-2,0)) ?_ ?_
+    · exact ⟨by decide,⟨2,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+  · refine from_check (q := (17,1,-8,1)) ?_ ?_
+    · exact ⟨by decide,⟨1,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+  · refine from_check (q := (2,20,6,-24)) ?_ ?_
+    · exact ⟨by decide,⟨2,by norm_num⟩,by norm_num⟩
+    · dsimp only [verify,signed]
+      decide +kernel
+
+theorem exceptional_families (k n : ℕ) (hn : n ∈ ({1,14,56,91,184,329,355,1016} : Finset ℕ)) :
+    a (16^k*n) = 1 := by
+  induction k with
+  | zero => simpa using exceptional_count hn
+  | succ k ih =>
+    rw [show 16^(k+1)*n = 16*(16^k*n) by ring, scale_sixteen, ih]
+
 
 /-- Inputs with at most two factors of two, after deleting the explicit
 exceptions and those already represented with a zero cross term. -/
@@ -189,7 +273,7 @@ theorem main : H1 → H2 → type_of% @OMA.S_oeis_a273826.main := by
       obtain ⟨k,b,hb,rfl⟩ := exception one
       exact ⟨k+1,b,hb,by ring⟩
     by_cases exc : n ∈ ({1,14,56,91,184,329,355,1016} : Finset ℕ)
-    · exact ⟨exceptions_positive exc,fun _ => ⟨0,n,exc,by simp⟩⟩
+    · exact ⟨(exceptional_count exc).symm ▸ Nat.zero_lt_one,fun _ => ⟨0,n,exc,by simp⟩⟩
     suffices two : 1 < a n by exact ⟨by omega,by omega⟩
     by_cases sq : ∃ u v : ℕ, 0 < u ∧ 0 < v ∧ u^2+v^2=n
     · obtain ⟨u,v,hu,hv,he⟩ := sq
