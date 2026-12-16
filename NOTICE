@@ -1,0 +1,16 @@
+Graham's inequality for Cartesian squares
+Lean proof prepared for @Falcury using Codex, December 2026.
+
+PebblingSquare.lean adapts the generic layered-graph tools from Qiyuan Gu,
+"A counterexample to Graham's pebbling conjecture", December 2026.
+https://zenodo.org/records/25234282
+https://github.com/FireflySentinel/wp-open-math-problem-llm-experiment/tree/f12e980c1fd85628549db6f8c2ff60e0f7a36424/graham-pebbling/lean
+The contents of GrahamPebbling/Sec3/Core.lean and Sec3/Main.lean were
+combined without module headers. The generic subdistribution lemma is
+adapted from GrahamPebbling/Generic.lean. See Square/Gu/LICENSE (Apache 2.0).
+
+Project definitions and the isomorphism argument come from the Left to
+Solve project, credited to @Dugongue and @zxcipo753. The imported material
+was combined and the unproved conjecture placeholder omitted.
+https://github.com/lefttosolve2/open-math-agents/tree/91579942f5eaac752cad4b42c53a8268cb63bc9d
+See LICENSE (Apache 2.0).
